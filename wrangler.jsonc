@@ -1,0 +1,8 @@
+{
+  // Cloudflare: publica la carpeta app tal cual
+  "name": "vigilancia-geminis",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./app" },
+  "workers_dev": true,
+  "preview_urls": false
+}
