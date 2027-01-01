@@ -39,11 +39,18 @@ avisos = []
 
 
 # ---------- utilidades ----------
-def descargar(url, intentos=2):
+def descargar(url, intentos=2, certificado_incompleto=False):
+    """certificado_incompleto: para webs con el certificado mal instalado (les falta el intermedio).
+    Windows lo completa solo, pero los servidores de GitHub no. Se usa solo para leer noticias públicas
+    de las webs marcadas en empresas.json, nunca para enviar datos."""
+    contexto = None
+    if certificado_incompleto:
+        import ssl
+        contexto = ssl._create_unverified_context()
     for i in range(intentos):
         try:
             peticion = urllib.request.Request(url, headers={"User-Agent": NAVEGADOR, "Accept-Language": "en,de;q=0.8,es;q=0.6"})
-            with urllib.request.urlopen(peticion, timeout=30) as r:
+            with urllib.request.urlopen(peticion, timeout=30, context=contexto) as r:
                 datos = r.read()
                 juego = r.headers.get_content_charset() or "utf-8"
                 return datos.decode(juego, "replace"), r.geturl()
@@ -249,7 +256,7 @@ def enlaces_de_noticias(pagina, base, empresa):
 
 
 def web_empresa(empresa, vistos):
-    pagina, base = descargar(empresa["web_noticias"])
+    pagina, base = descargar(empresa["web_noticias"], certificado_incompleto=empresa.get("certificado_incompleto", False))
     enlaces = enlaces_de_noticias(pagina, base, empresa)
     fuente = f"Web de {empresa['nombre']}"
     if not enlaces:
@@ -274,7 +281,7 @@ def web_empresa(empresa, vistos):
             continue
         time.sleep(1)
         try:
-            detalle, final = descargar(url)
+            detalle, final = descargar(url, certificado_incompleto=empresa.get("certificado_incompleto", False))
         except Exception as e:
             print(f"  Aviso: {empresa['nombre']}: no se pudo abrir {url} ({e})")
             continue
@@ -360,8 +367,16 @@ def bing(empresa):
     for consulta in empresa["buscar"]:
         time.sleep(2)
         url = "https://www.bing.com/news/search?" + urllib.parse.urlencode({"q": consulta, "format": "rss", "count": 20})
-        texto, _ = descargar(url)
-        for item in ET.fromstring(texto.encode("utf-8")).findall(".//item"):
+        for intento in range(3):
+            texto, _ = descargar(url)
+            try:
+                raiz = ET.fromstring(texto.encode("utf-8"))
+                break
+            except ET.ParseError:
+                if intento == 2:
+                    raise
+                time.sleep(10)  # a veces Bing devuelve una respuesta cortada: se reintenta
+        for item in raiz.findall(".//item"):
             titulo = item.findtext("title") or ""
             resumen = solo_texto(item.findtext("description") or "")
             enlace = item.findtext("link") or ""
